@@ -6,9 +6,8 @@ build-backend = "setuptools.build_meta"
 name = "nev-cdcs"
 version = "0.1.0.dev0"
 description = "NEV CD/CS test data processing and energy analysis toolkit"
-readme = "../README.md"
+readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "No license granted yet" }
 authors = [{ name = "Vehicle Energy Analysis contributors" }]
 dependencies = []
 
