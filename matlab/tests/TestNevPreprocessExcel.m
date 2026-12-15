@@ -44,6 +44,27 @@ classdef TestNevPreprocessExcel < matlab.unittest.TestCase
             testCase.verifyEqual(result.QualityReport.Status{1}, 'Processed');
         end
 
+        function testCsvInput(testCase)
+            inputFile = fullfile(testCase.WorkFolder, 'csv_input.csv');
+            inputData = table( ...
+                [0; 0.10; 0.20], ...
+                [0; 10; 20], ...
+                [90; 89.9; 89.8], ...
+                'VariableNames', {'Time', 'VehicleSpeed_kph', 'SOC_pct'});
+            writetable(inputData, inputFile);
+
+            result = nevPreprocessExcel(inputFile, 'SampleTime_s', 0.05);
+            outputData = readtable(result.OutputFile, ...
+                'Sheet', result.ProcessedSheets{1});
+
+            testCase.verifyEqual(outputData.Time, [0; 0.05; 0.10; 0.15; 0.20], ...
+                'AbsTol', 1e-10);
+            testCase.verifyEqual(outputData.VehicleSpeed_kph, [0; 5; 10; 15; 20], ...
+                'AbsTol', 1e-10);
+            testCase.verifyEqual(result.QualityReport.Status{1}, 'Processed');
+            testCase.verifyEqual(result.QualityReport.SheetName{1}, 'CSV_Data');
+        end
+
         function testDuplicateTimeUsesMean(testCase)
             inputFile = fullfile(testCase.WorkFolder, 'duplicate_input.xlsx');
             inputData = table( ...

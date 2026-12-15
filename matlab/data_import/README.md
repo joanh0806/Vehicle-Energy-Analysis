@@ -4,13 +4,13 @@
 
 文件：`matlab/data_import/nevPreprocessExcel.m`
 
-用于读取新能源汽车 CD/CS 试验 Excel 数据，检查时间序列和数值信号，并将数据重采样到固定时间间隔。
+虽然函数名沿用最初的 Excel 命名，当前版本已支持 Excel 工作簿和 CSV 文件。Excel 按 Sheet 逐个处理；CSV 作为一张数据表处理。所有结果统一输出到新的 `.xlsx` 工作簿。
 
 **兼容性：MATLAB R2020b 或更新版本。**
 
 ### 快速使用
 
-在 MATLAB 中切换到仓库根目录，运行：
+Excel：
 
 ```matlab
 addpath(genpath(fullfile(pwd, 'matlab')));
@@ -18,12 +18,18 @@ addpath(genpath(fullfile(pwd, 'matlab')));
 result = nevPreprocessExcel('D:\TestData\CDCS_Test.xlsx');
 ```
 
-默认读取所有 Sheet，采样间隔为 0.05 s；数值信号线性插值，非数值信号前值保持。重复时间戳默认按数值列均值合并。输出为原文件名加 `_Output.xlsx`；若文件已存在，自动使用序号后缀，不覆盖已有结果。输出工作簿包含处理结果、`QualityReport` 和 `SignalQuality`。
+CSV：
+
+```matlab
+result = nevPreprocessExcel('D:\TestData\CDCS_Test.csv');
+```
+
+默认读取 Excel 全部 Sheet，或读取整个 CSV 文件；采样间隔为 0.05 s。数值信号采用线性插值，非数值信号采用前值保持。重复时间戳默认按数值列均值合并。输出为原文件名加 `_Output.xlsx`；若文件已存在，自动使用序号后缀，不覆盖已有结果。输出工作簿包含处理结果、`QualityReport` 和 `SignalQuality`。
 
 ### 常用参数
 
 ```matlab
-result = nevPreprocessExcel('CDCS_Test.xlsx', ...
+result = nevPreprocessExcel('CDCS_Test.csv', ...
     'SampleTime_s', 0.05, ...
     'TimeColumn', 'TestTime', ...
     'DuplicateTimePolicy', 'mean', ...
@@ -33,7 +39,7 @@ result = nevPreprocessExcel('CDCS_Test.xlsx', ...
 | 参数 | 默认值 | 说明 |
 |---|---:|---|
 | `SampleTime_s` | 0.05 | 输出采样间隔，单位 s |
-| `SheetNames` | `"all"` | 全部 Sheet 或指定 Sheet 名称 |
+| `SheetNames` | `"all"` | Excel 为全部 Sheet 或指定 Sheet；CSV 仅有逻辑 Sheet `CSV_Data` |
 | `TimeColumn` | 自动识别 | 手动指定时间列 |
 | `SignalMap` | 空 struct | 例如 `struct('time_s','TestTime','soc_pct','BMS_SOC')` |
 | `DuplicateTimePolicy` | `mean` | `mean`、`first` 或 `error` |
@@ -52,10 +58,16 @@ signalMap = struct( ...
     'vehicle_speed_kph', 'VehSpd', ...
     'soc_pct', 'BMS_SOC');
 
-result = nevPreprocessExcel('CDCS_Test.xlsx', 'SignalMap', signalMap);
+result = nevPreprocessExcel('CDCS_Test.csv', 'SignalMap', signalMap);
 ```
 
 使用标准字段名映射时，应确保源列实际单位符合字段约定。
+
+### 支持的输入格式
+
+- Excel：`.xlsx`、`.xls`、`.xlsm`、`.xlsb`、`.xltx`、`.xltm`、`.ods`。
+- CSV：`.csv`，整个文件作为一张数据表处理，逻辑 Sheet 名称为 `CSV_Data`。
+- 其他格式（如 `.txt`、`.dat`）目前不直接支持，需要先转换为 Excel 或 CSV。
 
 ### 处理规则
 
@@ -69,24 +81,13 @@ result = nevPreprocessExcel('CDCS_Test.xlsx', 'SignalMap', signalMap);
 
 ### 运行测试
 
-**推荐：在仓库根目录执行统一测试脚本。**
+在仓库根目录执行：
 
 ```matlab
 run_matlab_tests
 ```
 
-也可以显式指定测试文件绝对路径，避免 MATLAB 将相对字符串误解析为包或测试实体：
-
-```matlab
-repoRoot = pwd;
-testFile = fullfile(repoRoot, 'matlab', 'tests', ...
-    'TestNevPreprocessExcel.m');
-assert(isfile(testFile), '测试文件不存在，请先切换到仓库根目录。');
-
-suite = testsuite(testFile);
-results = run(suite);
-table(results)
-```
+当前测试覆盖：固定步长插值、CSV 输入、重复时间戳、输出文件防覆盖、多 Sheet、长间隔保护和自定义信号映射。
 
 ## 后续迭代
 

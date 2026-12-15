@@ -1,9 +1,10 @@
 function result = nevPreprocessExcel(inputFile, varargin)
-% NEVPREPROCESSEXCEL Read, validate and resample NEV test data in Excel.
+% NEVPREPROCESSEXCEL Read, validate and resample NEV test data.
 %
-%   RESULT = NEVPREPROCESSEXCEL(INPUTFILE) reads all worksheets in an Excel
-%   workbook, detects the time column, resamples numeric signals at 0.05 s,
-%   and writes a new workbook named "<source>_Output.xlsx".
+%   RESULT = NEVPREPROCESSEXCEL(INPUTFILE) supports Excel workbooks and CSV
+%   files. Excel worksheets are processed individually; a CSV is treated as
+%   one data table. Numeric signals are resampled at 0.05 s by default, and
+%   results are written to a new workbook named "<source>_Output.xlsx".
 %
 %   Name-value options:
 %       'SampleTime_s'            Resampling interval in seconds (default 0.05)
@@ -94,7 +95,24 @@ function result = nevPreprocessExcel(inputFile, varargin)
         end
     end
 
-    availableSheets = string(sheetnames(inputFile));
+    [~, ~, inputExtension] = fileparts(inputFile);
+    inputExtension = lower(string(inputExtension));
+    isCsvInput = inputExtension == ".csv";
+
+    excelExtensions = [".xlsx", ".xls", ".xlsm", ".xlsb", ...
+        ".xltx", ".xltm", ".ods"];
+    if ~isCsvInput && ~any(inputExtension == excelExtensions)
+        error('nevPreprocessExcel:UnsupportedFileType', ...
+            ['Unsupported input extension "%s". Supported formats are Excel ' ...
+             '(.xlsx, .xls, .xlsm, .xlsb, .xltx, .xltm, .ods) and CSV (.csv).'], ...
+            inputExtension);
+    end
+
+    if isCsvInput
+        availableSheets = "CSV_Data";
+    else
+        availableSheets = string(sheetnames(inputFile));
+    end
     requestedSheets = normalizeSheetSelection(opts.SheetNames, availableSheets);
 
     processedTables = {};
@@ -110,14 +128,22 @@ function result = nevPreprocessExcel(inputFile, varargin)
         nonMonotonicCount = NaN;
 
         try
-            if ~any(strcmpi(currentSheet, availableSheets))
-                error('nevPreprocessExcel:SheetNotFound', ...
-                    'Worksheet "%s" was not found in the workbook.', currentSheet);
+            if isCsvInput
+                if ~strcmpi(currentSheet, "CSV_Data")
+                    error('nevPreprocessExcel:SheetNotFound', ...
+                        'CSV input has one logical data sheet named "CSV_Data".');
+                end
+                dataTable = readtable(inputFile, ...
+                    'VariableNamingRule', 'preserve');
+            else
+                if ~any(strcmpi(currentSheet, availableSheets))
+                    error('nevPreprocessExcel:SheetNotFound', ...
+                        'Worksheet "%s" was not found in the workbook.', currentSheet);
+                end
+                dataTable = readtable(inputFile, ...
+                    'Sheet', char(currentSheet), ...
+                    'VariableNamingRule', 'preserve');
             end
-
-            dataTable = readtable(inputFile, ...
-                'Sheet', char(currentSheet), ...
-                'VariableNamingRule', 'preserve');
 
             inputRows = height(dataTable);
             if width(dataTable) < 1 || height(dataTable) < 1
@@ -564,16 +590,6 @@ function resampled = resampleNumericSignal(time, values, queryTime, maxGap_s)
 
     % Preserve original samples that fall exactly on the output time grid,
     % including endpoints around a gap that is intentionally not interpolated.
-    for k = 1:numel(time)
-        if isfinite(values(k))
-            tolerance = max(1e-12, 4 * eps(max(1, abs(time(k)))));
-            exactMask = abs(queryTime - time(k)) <= tolerance;
-            resampled(exactMask) = values(k);
-        end
-    end
-
-    % Preserve original samples exactly on the output grid, including
-    % isolated samples adjacent to gaps that must not be interpolated.
     for k = 1:numel(time)
         if isfinite(values(k))
             tolerance = max(1e-12, 4 * eps(max(1, abs(time(k)))));
