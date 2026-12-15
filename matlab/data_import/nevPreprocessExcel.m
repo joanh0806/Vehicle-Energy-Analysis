@@ -28,7 +28,7 @@ function result = nevPreprocessExcel(inputFile, varargin)
 %           'DuplicateTimePolicy', 'mean', ...
 %           'MaxInterpolationGap_s', 0.5);
 %
-%   MATLAB R2019b or newer is recommended.
+%   MATLAB R2020b or newer is required (uses readtable VariableNamingRule).
 %
 %   See also READTABLE, WRITETABLE, INTERP1.
 
@@ -467,10 +467,10 @@ function [standardName, lowerLimit, upperLimit] = identifyStandardSignal(variabl
 
     if isempty(standardName)
         normalized = normalizeName(variableName);
-        speedAliases = normalizeName(["vehiclespeedkph", "vehiclespeed", ...
-            "speedkph", "车速", "车速kmh"]);
-        socAliases = normalizeName(["soc", "socpct", "bmssoc", ...
-            "电池soc", "动力电池soc", "整车soc"]);
+        speedAliases = normalizeName(["vehiclespeedkph", "vehiclespeedkmh", ...
+            "speedkph", "车速kmh", "车速公里每小时"]);
+        socAliases = normalizeName(["socpct", "socpercent", "bmssocpct", ...
+            "电池soc百分比", "动力电池soc百分比", "整车soc百分比"]);
         if any(normalized == speedAliases)
             standardName = 'vehicle_speed_kph';
         elseif any(normalized == socAliases)
