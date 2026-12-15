@@ -1,0 +1,36 @@
+% RUN_PREPROCESSING_EXAMPLE Create synthetic CD/CS-like data and run V1.0.
+% This example uses generated data only; no real vehicle/test data is included.
+
+exampleFolder = fileparts(mfilename('fullpath'));
+repoRoot = fileparts(fileparts(exampleFolder));
+addpath(genpath(fullfile(repoRoot, 'matlab')));
+
+inputFile = fullfile(tempdir, 'NEV_CDCS_Synthetic_Demo.xlsx');
+
+% Synthetic CD segment
+cdData = table( ...
+    [0; 0.12; 0.25; 0.38; 0.50], ...
+    [0; 12; 25; 38; 50], ...
+    [95.0; 94.9; 94.8; 94.7; 94.6], ...
+    'VariableNames', {'Time', 'VehicleSpeed_kph', 'SOC_pct'});
+writetable(cdData, inputFile, 'Sheet', 'CD_Data');
+
+% Synthetic CS segment
+csData = table( ...
+    [0; 0.10; 0.20; 0.30; 0.40], ...
+    [0; 20; 40; 30; 0], ...
+    [60.0; 60.0; 59.9; 60.0; 60.0], ...
+    'VariableNames', {'Time', 'VehicleSpeed_kph', 'SOC_pct'});
+writetable(csData, inputFile, 'Sheet', 'CS_Data');
+
+% An information sheet without a time column will be reported as skipped.
+infoData = table("Synthetic demonstration only", ...
+    'VariableNames', {'Description'});
+writetable(infoData, inputFile, 'Sheet', 'Info');
+
+result = nevPreprocessExcel(inputFile, ...
+    'SampleTime_s', 0.05, ...
+    'MaxInterpolationGap_s', 0.25);
+
+disp(result.OutputFile);
+disp(result.QualityReport);

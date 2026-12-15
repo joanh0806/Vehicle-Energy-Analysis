@@ -2,7 +2,8 @@
   "schema_version": "0.1.0",
   "time": {
     "standard_interval_s": 0.05,
-    "duplicate_timestamp_policy": "error",
+    "duplicate_timestamp_policy": "mean",
+    "max_interpolation_gap_s": null,
     "resampling_method": "linear"
   },
   "signals": {

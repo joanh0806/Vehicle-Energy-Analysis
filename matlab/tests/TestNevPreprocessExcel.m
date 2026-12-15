@@ -1,0 +1,115 @@
+classdef TestNevPreprocessExcel < matlab.unittest.TestCase
+    properties
+        WorkFolder
+        MatlabFolder
+    end
+
+    methods (TestMethodSetup)
+        function createTestFolder(testCase)
+            testCase.WorkFolder = tempname;
+            mkdir(testCase.WorkFolder);
+
+            testFile = mfilename('fullpath');
+            testCase.MatlabFolder = fileparts(fileparts(testFile));
+            addpath(genpath(testCase.MatlabFolder));
+        end
+    end
+
+    methods (TestMethodTeardown)
+        function removeTestFolder(testCase)
+            if isfolder(testCase.WorkFolder)
+                rmdir(testCase.WorkFolder, 's');
+            end
+        end
+    end
+
+    methods (Test)
+        function testFixedIntervalResampling(testCase)
+            inputFile = fullfile(testCase.WorkFolder, 'basic_input.xlsx');
+            inputData = table( ...
+                [0; 0.10; 0.15], ...
+                [0; 10; 15], ...
+                [90; 89.9; 89.8], ...
+                'VariableNames', {'Time', 'VehicleSpeed_kph', 'SOC_pct'});
+            writetable(inputData, inputFile, 'Sheet', 'CycleA');
+
+            result = nevPreprocessExcel(inputFile, 'SampleTime_s', 0.05);
+            outputData = readtable(result.OutputFile, ...
+                'Sheet', result.ProcessedSheets{1});
+
+            testCase.verifyEqual(outputData.Time, [0; 0.05; 0.10; 0.15], ...
+                'AbsTol', 1e-10);
+            testCase.verifyEqual(outputData.VehicleSpeed_kph, [0; 5; 10; 15], ...
+                'AbsTol', 1e-10);
+            testCase.verifyEqual(result.QualityReport.Status{1}, 'Processed');
+        end
+
+        function testDuplicateTimeUsesMean(testCase)
+            inputFile = fullfile(testCase.WorkFolder, 'duplicate_input.xlsx');
+            inputData = table( ...
+                [0; 0.05; 0.05; 0.10], ...
+                [0; 5; 7; 10], ...
+                'VariableNames', {'Time', 'VehicleSpeed_kph'});
+            writetable(inputData, inputFile, 'Sheet', 'CycleA');
+
+            result = nevPreprocessExcel(inputFile, ...
+                'SampleTime_s', 0.05, ...
+                'DuplicateTimePolicy', 'mean');
+            outputData = readtable(result.OutputFile, ...
+                'Sheet', result.ProcessedSheets{1});
+
+            testCase.verifyEqual(outputData.VehicleSpeed_kph, [0; 6; 10], ...
+                'AbsTol', 1e-10);
+            testCase.verifyEqual(result.QualityReport.DuplicateTimeStamps(1), 1);
+        end
+
+        function testExistingOutputIsNotOverwritten(testCase)
+            inputFile = fullfile(testCase.WorkFolder, 'collision_input.xlsx');
+            inputData = table([0; 0.1], [0; 10], ...
+                'VariableNames', {'Time', 'VehicleSpeed_kph'});
+            writetable(inputData, inputFile, 'Sheet', 'CycleA');
+
+            firstResult = nevPreprocessExcel(inputFile);
+            secondResult = nevPreprocessExcel(inputFile);
+
+            testCase.verifyNotEqual(firstResult.OutputFile, secondResult.OutputFile);
+            testCase.verifyTrue(isfile(firstResult.OutputFile));
+            testCase.verifyTrue(isfile(secondResult.OutputFile));
+        end
+
+        function testLargeGapIsNotInterpolated(testCase)
+            inputFile = fullfile(testCase.WorkFolder, 'gap_input.xlsx');
+            inputData = table( ...
+                [0; 0.1; 1.0; 1.1], ...
+                [0; 10; 100; 110], ...
+                'VariableNames', {'Time', 'VehicleSpeed_kph'});
+            writetable(inputData, inputFile, 'Sheet', 'CycleA');
+
+            result = nevPreprocessExcel(inputFile, ...
+                'SampleTime_s', 0.1, ...
+                'MaxInterpolationGap_s', 0.2);
+            outputData = readtable(result.OutputFile, ...
+                'Sheet', result.ProcessedSheets{1});
+
+            testCase.verifyEqual(outputData.VehicleSpeed_kph(1:2), [0; 10], ...
+                'AbsTol', 1e-10);
+            testCase.verifyTrue(all(isnan(outputData.VehicleSpeed_kph(3:10))));
+            testCase.verifyEqual(outputData.VehicleSpeed_kph(11:12), [100; 110], ...
+                'AbsTol', 1e-10);
+        end
+
+        function testExplicitTimeColumnMapping(testCase)
+            inputFile = fullfile(testCase.WorkFolder, 'mapped_input.xlsx');
+            inputData = table([0; 0.1], [0; 10], ...
+                'VariableNames', {'TestTime', 'VehSpd'});
+            writetable(inputData, inputFile, 'Sheet', 'CycleA');
+
+            signalMap = struct('time_s', 'TestTime', ...
+                'vehicle_speed_kph', 'VehSpd');
+            result = nevPreprocessExcel(inputFile, 'SignalMap', signalMap);
+
+            testCase.verifyTrue(isfile(result.OutputFile));
+            testCase.verifyEqual(result.QualityReport.Status{1}, 'Processed');
+        end
+    end
+end
