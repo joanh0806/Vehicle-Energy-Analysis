@@ -1,0 +1,24 @@
+{
+  "schema_version": "0.1.0",
+  "time": {
+    "standard_interval_s": 0.05,
+    "duplicate_timestamp_policy": "error",
+    "resampling_method": "linear"
+  },
+  "signals": {
+    "time_s": "Time",
+    "vehicle_speed_kph": "VehicleSpeed_kph",
+    "soc_pct": "SOC_pct"
+  },
+  "cd_cs": {
+    "identification_method": "user_configured",
+    "cd_soc_threshold_pct": null,
+    "cs_soc_lower_pct": null,
+    "cs_soc_upper_pct": null
+  },
+  "output": {
+    "preserve_source_filename": true,
+    "suffix": "_Output",
+    "overwrite": false
+  }
+}

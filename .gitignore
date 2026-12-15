@@ -221,3 +221,34 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# MATLAB
+*.asv
+slprj/
+codegen/
+*.mex*
+*.p
+*.mlappinstall
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Local test data and generated results (do not commit raw/private datasets)
+/data/
+/output/
+/outputs/
+/results/
+*.log
+*.tmp
+*.bak
+~$*.xlsx
+~$*.xls
+
+# Local Python environments
+.venv/
+venv/
