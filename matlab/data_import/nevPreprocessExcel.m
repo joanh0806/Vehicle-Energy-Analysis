@@ -181,9 +181,9 @@ function result = nevPreprocessExcel(inputFile, varargin)
                 dataTable, timeSeconds, resampleTime, timeColumnName, ...
                 opts.MaxInterpolationGap_s);
 
+            usedSheetNames = [{'QualityReport'}, {'SignalQuality'}, processedSheetNames(:)'];
             outputSheet = makeValidSheetName( ...
-                char(currentSheet), '_Resampled', ...
-                [{'QualityReport'}, {'SignalQuality'}, processedSheetNames]);
+                char(currentSheet), '_Resampled', usedSheetNames);
 
             processedTables{end+1, 1} = outputTable; %#ok<AGROW>
             processedSheetNames{end+1, 1} = outputSheet; %#ok<AGROW>
@@ -564,6 +564,16 @@ function resampled = resampleNumericSignal(time, values, queryTime, maxGap_s)
 
     % Preserve original samples that fall exactly on the output time grid,
     % including endpoints around a gap that is intentionally not interpolated.
+    for k = 1:numel(time)
+        if isfinite(values(k))
+            tolerance = max(1e-12, 4 * eps(max(1, abs(time(k)))));
+            exactMask = abs(queryTime - time(k)) <= tolerance;
+            resampled(exactMask) = values(k);
+        end
+    end
+
+    % Preserve original samples exactly on the output grid, including
+    % isolated samples adjacent to gaps that must not be interpolated.
     for k = 1:numel(time)
         if isfinite(values(k))
             tolerance = max(1e-12, 4 * eps(max(1, abs(time(k)))));

@@ -77,6 +77,27 @@ classdef TestNevPreprocessExcel < matlab.unittest.TestCase
             testCase.verifyTrue(isfile(secondResult.OutputFile));
         end
 
+        function testMultipleSheetsAndSkippedInfoSheet(testCase)
+            inputFile = fullfile(testCase.WorkFolder, 'multi_sheet_input.xlsx');
+            firstData = table([0; 0.1], [0; 10], ...
+                'VariableNames', {'Time', 'VehicleSpeed_kph'});
+            secondData = table([0; 0.1], [20; 30], ...
+                'VariableNames', {'Time', 'VehicleSpeed_kph'});
+            infoData = table("No time signal on this sheet", ...
+                'VariableNames', {'Description'});
+
+            writetable(firstData, inputFile, 'Sheet', 'CycleA');
+            writetable(secondData, inputFile, 'Sheet', 'CycleB');
+            writetable(infoData, inputFile, 'Sheet', 'Info');
+
+            result = nevPreprocessExcel(inputFile, 'SampleTime_s', 0.05);
+
+            testCase.verifyEqual(numel(result.ProcessedSheets), 2);
+            testCase.verifyEqual(sum(strcmp(result.QualityReport.Status, 'Processed')), 2);
+            testCase.verifyEqual(sum(strcmp(result.QualityReport.Status, 'Skipped')), 1);
+            testCase.verifyTrue(isfile(result.OutputFile));
+        end
+
         function testLargeGapIsNotInterpolated(testCase)
             inputFile = fullfile(testCase.WorkFolder, 'gap_input.xlsx');
             inputData = table( ...
