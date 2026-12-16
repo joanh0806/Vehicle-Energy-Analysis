@@ -641,11 +641,11 @@ function [timeSeconds, invalidMask, note] = convertTimeToSeconds(timeValues)
     elseif isduration(timeValues)
         timeValues = timeValues(:);
         invalidMask = ismissing(timeValues);
-        firstValid = find(~invalidMask, 1, 'first');
-        if isempty(firstValid)
+        if all(invalidMask)
             timeSeconds = NaN(size(timeValues));
         else
-            timeSeconds = seconds(timeValues - timeValues(firstValid));
+            earliestTime = min(timeValues(~invalidMask));
+            timeSeconds = seconds(timeValues - earliestTime);
         end
         timeSeconds(invalidMask) = NaN;
         note = "Duration time values converted to elapsed seconds from the first valid sample.";
@@ -717,11 +717,11 @@ function [timeSeconds, invalidMask, note] = convertTimeToSeconds(timeValues)
             end
 
             invalidMask = invalidMask | isnat(parsedTime);
-            firstValid = find(~invalidMask, 1, 'first');
             timeSeconds = NaN(size(parsedTime));
-            if ~isempty(firstValid)
+            if any(~invalidMask)
+                earliestTime = min(parsedTime(~invalidMask));
                 timeSeconds(~invalidMask) = seconds( ...
-                    parsedTime(~invalidMask) - parsedTime(firstValid));
+                    parsedTime(~invalidMask) - earliestTime);
             end
             note = "Text datetime values converted to elapsed seconds from the first valid sample.";
         end
