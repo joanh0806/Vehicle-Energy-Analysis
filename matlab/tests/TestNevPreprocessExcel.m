@@ -65,6 +65,24 @@ classdef TestNevPreprocessExcel < matlab.unittest.TestCase
             testCase.verifyEqual(result.QualityReport.SheetName{1}, 'CSV_Data');
         end
 
+        function testSemicolonDelimitedCsvInput(testCase)
+            inputFile = fullfile(testCase.WorkFolder, 'semicolon_input.csv');
+            inputData = table( ...
+                [0; 0.10; 0.20], ...
+                [0; 10; 20], ...
+                'VariableNames', {'Time_s', 'VehicleSpeed_kph'});
+            writetable(inputData, inputFile, 'Delimiter', ';');
+
+            result = nevPreprocessExcel(inputFile, 'SampleTime_s', 0.05);
+            outputData = readtable(result.OutputFile, ...
+                'Sheet', result.ProcessedSheets{1});
+
+            testCase.verifyEqual(outputData.Time_s, [0; 0.05; 0.10; 0.15; 0.20], ...
+                'AbsTol', 1e-10);
+            testCase.verifyEqual(outputData.VehicleSpeed_kph, [0; 5; 10; 15; 20], ...
+                'AbsTol', 1e-10);
+        end
+
         function testDuplicateTimeUsesMean(testCase)
             inputFile = fullfile(testCase.WorkFolder, 'duplicate_input.xlsx');
             inputData = table( ...

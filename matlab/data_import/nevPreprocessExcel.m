@@ -133,8 +133,14 @@ function result = nevPreprocessExcel(inputFile, varargin)
                     error('nevPreprocessExcel:SheetNotFound', ...
                         'CSV input has one logical data sheet named "CSV_Data".');
                 end
-                dataTable = readtable(inputFile, ...
-                    'VariableNamingRule', 'preserve');
+                % Detect the CSV delimiter and import settings first.
+                % This supports comma-, semicolon-, and tab-delimited text
+                % where MATLAB's import detection can identify the separator.
+                importOptions = detectImportOptions(inputFile);
+                if isprop(importOptions, 'VariableNamingRule')
+                    importOptions.VariableNamingRule = 'preserve';
+                end
+                dataTable = readtable(inputFile, importOptions);
             else
                 if ~any(strcmpi(currentSheet, availableSheets))
                     error('nevPreprocessExcel:SheetNotFound', ...
@@ -257,8 +263,19 @@ function result = nevPreprocessExcel(inputFile, varargin)
     end
 
     if isempty(processedTables)
+        if isempty(summaryRows)
+            failureDetails = 'No data sheets were selected.';
+        else
+            failureMessages = strings(size(summaryRows, 1), 1);
+            for failureIndex = 1:size(summaryRows, 1)
+                failureMessages(failureIndex) = string(summaryRows{failureIndex, 1}) + ...
+                    ": " + string(summaryRows{failureIndex, 12});
+            end
+            failureDetails = strjoin(failureMessages, newline);
+        end
         error('nevPreprocessExcel:NoProcessedSheets', ...
-            'No worksheet could be processed. Check the time-column names and input data.');
+            'No data sheet could be processed. Detailed reason(s):\n%s', ...
+            failureDetails);
     end
 
     summaryReport = cell2table(summaryRows, 'VariableNames', { ...
@@ -345,7 +362,9 @@ function columnName = resolveTimeColumn(variableNames, requestedName, signalMap)
     columnName = findAliasedColumn(variableNames, aliases);
     if strlength(columnName) == 0
         error('nevPreprocessExcel:TimeColumnNotFound', ...
-            'Could not detect a time column. Set the TimeColumn option explicitly.');
+            ['Could not detect a time column. Imported columns: %s. ' ...
+             'Set the TimeColumn option explicitly.'], ...
+            strjoin(cellstr(variableNames), ', '));
     end
 end
 
@@ -388,7 +407,10 @@ end
 
 
 function normalized = normalizeName(value)
-    normalized = lower(string(value));
+    normalized = lower(strip(string(value)));
+    % Remove a UTF-8 BOM and common full-width punctuation from CSV headers.
+    normalized = erase(normalized, string(char(65279)));
+    normalized = erase(normalized, ["（", "）", "【", "】"]);
     normalized = regexprep(normalized, '[\s_\-\(\)\[\]\{\}%/\\\.]', '');
 end
 
