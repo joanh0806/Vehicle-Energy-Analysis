@@ -652,14 +652,14 @@ function [timeSeconds, invalidMask, note] = convertTimeToSeconds(timeValues)
     elseif isdatetime(timeValues)
         timeValues = timeValues(:);
         invalidMask = isnat(timeValues);
-        firstValid = find(~invalidMask, 1, 'first');
-        if isempty(firstValid)
+        if all(invalidMask)
             timeSeconds = NaN(size(timeValues));
         else
-            timeSeconds = seconds(timeValues - timeValues(firstValid));
+            earliestTime = min(timeValues(~invalidMask));
+            timeSeconds = seconds(timeValues - earliestTime);
         end
         timeSeconds(invalidMask) = NaN;
-        note = "Datetime values converted to elapsed seconds from the first valid sample.";
+        note = "Datetime values converted to elapsed seconds from the earliest valid sample.";
     elseif isstring(timeValues) || iscellstr(timeValues) || ...
             ischar(timeValues) || iscategorical(timeValues)
         timeText = strip(string(timeValues(:)));
