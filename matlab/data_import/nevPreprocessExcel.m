@@ -126,6 +126,7 @@ function result = nevPreprocessExcel(inputFile, varargin)
         invalidTimeRows = NaN;
         duplicateCount = NaN;
         nonMonotonicCount = NaN;
+        csvImportNote = "";
 
         try
             if isCsvInput
@@ -133,13 +134,9 @@ function result = nevPreprocessExcel(inputFile, varargin)
                     error('nevPreprocessExcel:SheetNotFound', ...
                         'CSV input has one logical data sheet named "CSV_Data".');
                 end
-                % Detect the CSV delimiter and import settings first.
-                % This supports comma-, semicolon-, and tab-delimited text
-                % where MATLAB's import detection can identify the separator.
-                importOptions = detectImportOptions(inputFile);
-                if isprop(importOptions, 'VariableNamingRule')
-                    importOptions.VariableNamingRule = 'preserve';
-                end
+                % Detect encoding, delimiter, and an optional description row.
+                % Many vehicle logger exports use GBK and a two-line header.
+                [importOptions, csvImportNote] = createCsvImportOptions(inputFile);
                 dataTable = readtable(inputFile, importOptions);
             else
                 if ~any(strcmpi(currentSheet, availableSheets))
@@ -229,6 +226,9 @@ function result = nevPreprocessExcel(inputFile, varargin)
             end
 
             noteParts = {sprintf('Detected time column: %s.', char(timeColumnName))};
+            if strlength(csvImportNote) > 0
+                noteParts{end+1} = char(csvImportNote); %#ok<AGROW>
+            end
             if strlength(timeNote) > 0
                 noteParts{end+1} = char(timeNote); %#ok<AGROW>
             end
@@ -369,6 +369,224 @@ function columnName = resolveTimeColumn(variableNames, requestedName, signalMap)
 end
 
 
+
+function [importOptions, note] = createCsvImportOptions(inputFile)
+    % First detect the delimiter and variable-name row using the ASCII
+    % header. Then re-detect types with the correct encoding and metadata row.
+    baseOptions = detectImportOptions(inputFile);
+
+    delimiter = baseOptions.Delimiter;
+    if iscell(delimiter) && numel(delimiter) == 1
+        delimiterForLine = delimiter{1};
+    elseif isstring(delimiter)
+        delimiterForLine = char(delimiter(1));
+    else
+        delimiterForLine = delimiter;
+    end
+    if isempty(delimiterForLine)
+        delimiterForLine = ',';
+        delimiter = delimiterForLine;
+    end
+
+    encoding = detectCsvEncoding(inputFile);
+    variableNamesLine = baseOptions.VariableNamesLine;
+    if isempty(variableNamesLine) || variableNamesLine < 1
+        variableNamesLine = 1;
+    end
+
+    descriptionLine = detectCsvDescriptionLine( ...
+        inputFile, variableNamesLine, delimiterForLine, encoding, ...
+        string(baseOptions.VariableNames));
+
+    importArgs = {'Delimiter', delimiter, ...
+        'VariableNamesLine', variableNamesLine, ...
+        'Encoding', encoding, ...
+        'TextType', 'string', ...
+        'VariableNamingRule', 'preserve'};
+    if descriptionLine > 0
+        importArgs = [importArgs, ...
+            {'VariableDescriptionsLine', descriptionLine}]; %#ok<AGROW>
+    end
+
+    % Re-detect after specifying the description row so numeric signal
+    % types are inferred from real samples rather than Chinese labels.
+    importOptions = detectImportOptions(inputFile, importArgs{:});
+
+    note = string(sprintf( ...
+        'CSV import detected delimiter "%s" and encoding "%s".', ...
+        char(string(delimiterForLine)), encoding));
+    if descriptionLine > 0
+        note = note + sprintf(' Detected the variable-description row at line %d.', ...
+            descriptionLine);
+    end
+end
+
+
+function encoding = detectCsvEncoding(inputFile)
+    % Detect common BOMs first, then distinguish UTF-8 from legacy Chinese
+    % Windows exports (GBK) by checking whether a UTF-8 round-trip is exact.
+    fileInfo = dir(inputFile);
+    bytesToRead = min(fileInfo.bytes, 65536);
+
+    fid = fopen(inputFile, 'rb');
+    if fid < 0
+        error('nevPreprocessExcel:CsvOpenFailed', ...
+            'Could not open CSV file to inspect its encoding: %s', inputFile);
+    end
+    fileCleanup = onCleanup(@() fclose(fid)); %#ok<NASGU>
+    bytes = fread(fid, bytesToRead, '*uint8')';
+    if isempty(bytes)
+        encoding = 'UTF-8';
+        return;
+    end
+
+    if numel(bytes) >= 3 && isequal(bytes(1:3), uint8([239 187 191]))
+        encoding = 'UTF-8';
+    elseif numel(bytes) >= 2 && isequal(bytes(1:2), uint8([255 254]))
+        encoding = 'UTF-16LE';
+    elseif numel(bytes) >= 2 && isequal(bytes(1:2), uint8([254 255]))
+        encoding = 'UTF-16BE';
+    else
+        % Avoid a false negative if the sample ends in the middle of a
+        % multi-byte UTF-8 character.
+        if numel(bytes) > 4
+            sample = bytes(1:end-4);
+        else
+            sample = bytes;
+        end
+        try
+            decoded = native2unicode(sample, 'UTF-8');
+            roundTrip = unicode2native(decoded, 'UTF-8');
+            if isequal(uint8(sample(:)), uint8(roundTrip(:)))
+                encoding = 'UTF-8';
+            else
+                encoding = 'GBK';
+            end
+        catch
+            encoding = 'GBK';
+        end
+    end
+end
+
+
+function descriptionLine = detectCsvDescriptionLine( ...
+        inputFile, variableNamesLine, delimiter, encoding, variableNames)
+    % Detect the common vehicle-logger layout:
+    % row 1 = signal identifiers, row 2 = Chinese descriptions, row 3 = data.
+    descriptionLine = 0;
+    fid = fopen(inputFile, 'r', 'n', encoding);
+    if fid < 0
+        return;
+    end
+    fileCleanup = onCleanup(@() fclose(fid)); %#ok<NASGU>
+
+    headerLine = '';
+    for lineIndex = 1:variableNamesLine
+        headerLine = fgetl(fid);
+        if ~ischar(headerLine)
+            return;
+        end
+    end
+    candidateLine = fgetl(fid);
+    if ~ischar(candidateLine)
+        return;
+    end
+
+    headerFields = splitCsvFields(headerLine, delimiter);
+    candidateFields = splitCsvFields(candidateLine, delimiter);
+    if isempty(headerFields) || numel(candidateFields) ~= numel(headerFields)
+        return;
+    end
+
+    aliases = ["time", "times", "timesec", "timesecs", "timestamp", ...
+        "testtime", "testtimes", "relativetime", "relativetimes", ...
+        "elapsedtime", "elapsedtimes", "运行时间", "时间", "时间s", ...
+        "试验时间", "相对时间", "测试时间"];
+    timeColumnName = findAliasedColumn(variableNames, aliases);
+    if strlength(timeColumnName) == 0
+        timeColumnName = findAliasedColumn(string(headerFields), aliases);
+    end
+    if strlength(timeColumnName) == 0
+        return;
+    end
+
+    normalizedHeader = strings(size(headerFields));
+    for k = 1:numel(headerFields)
+        normalizedHeader(k) = normalizeName(headerFields{k});
+    end
+    timeIndex = find(normalizedHeader == normalizeName(timeColumnName), 1);
+    if isempty(timeIndex) || timeIndex > numel(candidateFields)
+        return;
+    end
+
+    timeToken = stripCsvToken(candidateFields{timeIndex});
+    if looksLikeTimeToken(timeToken)
+        return;
+    end
+
+    values = strings(size(candidateFields));
+    for k = 1:numel(candidateFields)
+        values(k) = string(stripCsvToken(candidateFields{k}));
+    end
+    nonBlank = strlength(values) > 0;
+    numericValues = str2double(values);
+    numericCount = sum(~isnan(numericValues) & nonBlank);
+    textCount = sum(isnan(numericValues) & nonBlank);
+
+    % Require a row that is predominantly labels, not merely a single bad
+    % timestamp or a text-valued signal in an otherwise numeric sample.
+    minimumTextCount = max(3, ceil(0.1 * sum(nonBlank)));
+    if textCount >= minimumTextCount && textCount > numericCount
+        descriptionLine = variableNamesLine + 1;
+    end
+end
+
+
+function fields = splitCsvFields(line, delimiter)
+    if iscell(delimiter)
+        delimiter = delimiter{1};
+    end
+    fields = strsplit(line, delimiter, 'CollapseDelimiters', false);
+    for k = 1:numel(fields)
+        fields{k} = stripCsvToken(fields{k});
+    end
+end
+
+
+function token = stripCsvToken(token)
+    token = strtrim(char(string(token)));
+    if ~isempty(token) && token(1) == char(65279)
+        token(1) = [];
+    end
+    if numel(token) >= 2
+        isDoubleQuoted = token(1) == '"' && token(end) == '"';
+        isSingleQuoted = token(1) == '''' && token(end) == '''';
+        if isDoubleQuoted || isSingleQuoted
+            token = token(2:end-1);
+        end
+    end
+    token = strtrim(token);
+end
+
+
+function tf = looksLikeTimeToken(token)
+    token = stripCsvToken(token);
+    if isempty(token)
+        tf = false;
+        return;
+    end
+    if ~isnan(str2double(token))
+        tf = true;
+        return;
+    end
+    dateTimePattern = ...
+        '^\d{4}[-/]\d{1,2}[-/]\d{1,2}[ T]\d{1,2}:\d{1,2}(:\d{1,2}([.]\d+)?)?';
+    timeOnlyPattern = '^\d{1,2}:\d{2}:\d{2}([.]\d+)?$';
+    tf = ~isempty(regexp(token, dateTimePattern, 'once')) || ...
+        ~isempty(regexp(token, timeOnlyPattern, 'once'));
+end
+
+
 function columnName = findExactColumn(variableNames, requestedName)
     match = find(strcmpi(variableNames, requestedName), 1);
     if isempty(match)
@@ -442,9 +660,75 @@ function [timeSeconds, invalidMask, note] = convertTimeToSeconds(timeValues)
         end
         timeSeconds(invalidMask) = NaN;
         note = "Datetime values converted to elapsed seconds from the first valid sample.";
+    elseif isstring(timeValues) || iscellstr(timeValues) || ...
+            ischar(timeValues) || iscategorical(timeValues)
+        timeText = strip(string(timeValues(:)));
+        timeText = erase(timeText, string(char(65279)));
+        timeText = erase(timeText, ["[", "]", "(", ")"]);
+        timeText = strip(timeText);
+        invalidMask = ismissing(timeText) | strlength(timeText) == 0;
+
+        numericValues = str2double(timeText);
+        numericMask = ~isnan(numericValues) & ~invalidMask;
+        if all(numericMask | invalidMask) && any(numericMask)
+            timeSeconds = numericValues;
+            invalidMask = invalidMask | ~isfinite(timeSeconds);
+            note = "Text-form numeric time values converted to seconds.";
+        else
+            parsedTime = NaT(size(timeText));
+            formats = { ...
+                'yyyy-MM-dd HH:mm:ss.SSS', ...
+                'yyyy-MM-dd HH:mm:ss', ...
+                'yyyy/MM/dd HH:mm:ss.SSS', ...
+                'yyyy/MM/dd HH:mm:ss', ...
+                'yyyy-MM-dd''T''HH:mm:ss.SSS', ...
+                'yyyy-MM-dd''T''HH:mm:ss', ...
+                'yyyyMMdd HHmmss', ...
+                'HH:mm:ss.SSS', ...
+                'HH:mm:ss'};
+
+            for formatIndex = 1:numel(formats)
+                pending = find(isnat(parsedTime) & ~invalidMask);
+                if isempty(pending)
+                    break;
+                end
+                try
+                    candidateTime = datetime( ...
+                        timeText(pending), 'InputFormat', formats{formatIndex});
+                    candidateTime = candidateTime(:);
+                    validCandidate = ~isnat(candidateTime);
+                    parsedTime(pending(validCandidate)) = candidateTime(validCandidate);
+                catch
+                    % Fall back to per-value parsing when a column contains
+                    % mixed valid and malformed text timestamps.
+                    for pendingIndex = 1:numel(pending)
+                        rowIndex = pending(pendingIndex);
+                        try
+                            candidateTime = datetime( ...
+                                timeText(rowIndex), 'InputFormat', formats{formatIndex});
+                            if ~isnat(candidateTime)
+                                parsedTime(rowIndex) = candidateTime;
+                            end
+                        catch
+                            % Try the next supported timestamp format.
+                        end
+                    end
+                end
+            end
+
+            invalidMask = invalidMask | isnat(parsedTime);
+            firstValid = find(~invalidMask, 1, 'first');
+            timeSeconds = NaN(size(parsedTime));
+            if ~isempty(firstValid)
+                timeSeconds(~invalidMask) = seconds( ...
+                    parsedTime(~invalidMask) - parsedTime(firstValid));
+            end
+            note = "Text datetime values converted to elapsed seconds from the first valid sample.";
+        end
     else
         error('nevPreprocessExcel:UnsupportedTimeType', ...
-            'Time column must be numeric, duration, or datetime. Convert text time values first.');
+            ['Time column must be numeric, duration, datetime, or text that ' ...
+             'matches a supported timestamp format.']);
     end
     invalidMask = invalidMask | ~isfinite(timeSeconds);
 end

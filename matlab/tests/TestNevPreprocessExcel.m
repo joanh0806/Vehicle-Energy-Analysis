@@ -83,6 +83,37 @@ classdef TestNevPreprocessExcel < matlab.unittest.TestCase
                 'AbsTol', 1e-10);
         end
 
+
+        function testGbkTwoHeaderTimestampCsvInput(testCase)
+            inputFile = fullfile(testCase.WorkFolder, 'gbk_two_header_input.csv');
+            csvLines = {
+                'vin,time,VehicleSpeed_kph,SOC_pct';
+                '车架号,时间,车速,电池SOC';
+                'LS6JMG641TK500245,[2026-12-14 11:02:59],0,90';
+                'LS6JMG641TK500245,[2026-12-14 11:02:58],10,89.9';
+                'LS6JMG641TK500245,[2026-12-14 11:02:57],20,89.8'
+            };
+            fileText = [strjoin(csvLines, sprintf('\n')), sprintf('\n')];
+            encodedText = unicode2native(fileText, 'GBK');
+
+            fid = fopen(inputFile, 'wb');
+            testCase.assertGreaterThan(fid, 0, 'Could not create GBK test CSV.');
+            fwrite(fid, encodedText, 'uint8');
+            fclose(fid);
+
+            result = nevPreprocessExcel(inputFile, 'SampleTime_s', 0.5);
+            outputData = readtable(result.OutputFile, ...
+                'Sheet', result.ProcessedSheets{1});
+
+            testCase.verifyEqual(outputData.time, [0; 0.5; 1; 1.5; 2], ...
+                'AbsTol', 1e-10);
+            testCase.verifyEqual(outputData.VehicleSpeed_kph, [20; 15; 10; 5; 0], ...
+                'AbsTol', 1e-10);
+            testCase.verifyEqual(result.QualityReport.InputRows(1), 3);
+            testCase.verifyEqual(result.QualityReport.InvalidTimeRows(1), 0);
+            testCase.verifyEqual(result.QualityReport.Status{1}, 'Processed');
+        end
+
         function testDuplicateTimeUsesMean(testCase)
             inputFile = fullfile(testCase.WorkFolder, 'duplicate_input.xlsx');
             inputData = table( ...

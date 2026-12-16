@@ -66,7 +66,7 @@ result = nevPreprocessExcel('CDCS_Test.csv', 'SignalMap', signalMap);
 ### 支持的输入格式
 
 - Excel：`.xlsx`、`.xls`、`.xlsm`、`.xlsb`、`.xltx`、`.xltm`、`.ods`。
-- CSV：`.csv`，整个文件作为一张数据表处理，逻辑 Sheet 名称为 `CSV_Data`。
+- CSV：`.csv`，整个文件作为一张数据表处理，逻辑 Sheet 名称为 `CSV_Data`。自动识别 UTF-8/GBK 常见编码及逗号、分号、Tab 分隔符；支持首行信号名、第二行中文变量说明的双层表头。
 - 其他格式（如 `.txt`、`.dat`）目前不直接支持，需要先转换为 Excel 或 CSV。
 
 ### 处理规则
@@ -77,7 +77,7 @@ result = nevPreprocessExcel('CDCS_Test.csv', 'SignalMap', signalMap);
 4. 数值信号只在相邻样本均有效时进行线性插值。
 5. 设置有限的 `MaxInterpolationGap_s` 可避免跨越长时间采样中断插值。
 6. 原始采样点若恰好落在输出网格上，即使相邻间隔过大也会保留。
-7. 数值时间按秒处理；datetime/duration 转换为首个有效样本起算的相对秒数。文本时间需先转换。
+7. 数值时间按秒处理；datetime/duration 和可识别格式的文本时间转换为首个有效样本起算的相对秒数。支持例如 `[2026-12-14 11:02:59]` 的方括号时间戳。
 
 ### 运行测试
 
@@ -87,7 +87,7 @@ result = nevPreprocessExcel('CDCS_Test.csv', 'SignalMap', signalMap);
 run_matlab_tests
 ```
 
-当前测试覆盖：固定步长插值、CSV 输入、重复时间戳、输出文件防覆盖、多 Sheet、长间隔保护和自定义信号映射。
+当前测试覆盖：固定步长插值、CSV 输入、GBK 双层表头及文本时间戳、重复时间戳、输出文件防覆盖、多 Sheet、长间隔保护和自定义信号映射。
 
 ## 后续迭代
 
